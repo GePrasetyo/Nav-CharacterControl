@@ -1,0 +1,19 @@
+{
+  "name": "com.majingari.charactercontrol",
+  "displayName": "Majingari Character Control",
+  "version": "0.0.1-preview",
+  "description": "Majingari Character Control.",
+  "unity": "6000.3",
+  "unityRelease": "1f1",
+  "documentationUrl": "https://github.com/GePrasetyo/UMajinfwork-CharacterControl/wiki/Documentation",
+  "changelogUrl": "https://github.com/GePrasetyo/UMajinfwork-CharacterControl/wiki/Changelog",
+  "licensesUrl": "https://github.com/GePrasetyo/UMajinfwork-CharacterControl/blob/main/LICENSE",
+  "dependencies": {
+
+  },
+  "author": {
+    "name": "Dhimas Prasetyo",
+    "url": "https://github.com/GePrasetyo/UMajinfwork-CharacterControl",
+    "email": "dhimasgppantoja@gmail.com"
+  }
+}
