@@ -29,7 +29,7 @@ namespace Majinfwork.Character {
         private Vector3 targetInput;
         private float hoverTime;
 
-        public override void ProcessInput(Vector3 input, Transform cameraTransform) {
+        public void ProcessInput(Vector3 input, Transform cameraTransform) {
             targetInput = input;
 
             // Make input camera-relative if camera provided

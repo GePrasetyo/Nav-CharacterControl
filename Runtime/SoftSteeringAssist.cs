@@ -4,20 +4,20 @@ using UnityEngine.AI;
 namespace Majinfwork.Character {
 
     /// <summary>
-    /// Soft, bounded-authority traversal assist (RDR2-style).
+    /// Soft, bounded-authority traversal assist (RDR2-style), as a movement rule.
     ///
-    /// Casts a fan of feeler probes around the intended heading, scores each by
-    /// how far it stays on the NavMesh (clearance) balanced against how far it
-    /// deviates from player intent, and nudges the heading toward the clearest
-    /// option. The nudge is capped (<see cref="maxSteerAngle"/>) and scaled by
-    /// speed, so a committed player or a fast approach always overrides it.
+    /// Casts a fan of feeler probes around the intended heading, scores each by how
+    /// far it stays on the NavMesh (clearance) balanced against how far it deviates
+    /// from player intent, and nudges the heading toward the clearest option. The
+    /// nudge is capped (<see cref="maxSteerAngle"/>) and scaled by speed, so a
+    /// committed player or a fast approach always overrides it.
     ///
-    /// This is an ASSIST, not a wall: it only edits the intended heading and
-    /// never clamps the final position, so deliberately running off a cliff still
-    /// works. Narrow obstacles (trees) get auto-detoured; wide boundaries
-    /// (walls/cliffs) produce no fabricated sideways slide.
+    /// ASSIST, not a wall: it only edits the intended heading (never the speed, never
+    /// the final position), so deliberately running off a cliff still works. Narrow
+    /// obstacles (trees) get auto-detoured; wide boundaries produce no fabricated
+    /// sideways slide.
     /// </summary>
-    public class SoftSteeringAssist : NavMeshSteering {
+    public class SoftSteeringAssist : NavMeshMovementRule {
 
         [Header("Feelers")]
         [Tooltip("How far ahead each probe reaches")]
@@ -55,32 +55,33 @@ namespace Majinfwork.Character {
         private float steerAngleVelocity;
         private float lastSteerSign;
 
-        // Gizmo / log snapshot (populated only while debugging)
+        // Gizmo snapshot (populated only while debugging)
         private Vector3 gizmoSource;
         private Vector3 gizmoInput;
         private Vector3 gizmoOutput;
         private Vector3[] gizmoProbeDirs;
         private float[] gizmoProbeClearances;
 
-        public override Vector3 SteerDirection(Vector3 worldDirection, float currentSpeed) {
+        public override MovementIntent Apply(MovementIntent intent, in MovementContext ctx) {
+            Vector3 worldDirection = intent.Direction;
             worldDirection.y = 0f;
             if (worldDirection.sqrMagnitude < 0.0001f) {
                 Decay();
-                return worldDirection;
+                return intent;
             }
             worldDirection.Normalize();
 
             // Assist scales with speed: none when creeping, full when moving.
-            float speedFactor = Mathf.Clamp01(Mathf.InverseLerp(minAssistSpeed, fullAssistSpeed, currentSpeed));
+            float speedFactor = Mathf.Clamp01(Mathf.InverseLerp(minAssistSpeed, fullAssistSpeed, ctx.CurrentSpeed));
             if (speedFactor <= 0f || steeringStrength <= 0f) {
                 Decay();
-                return worldDirection;
+                return intent;
             }
 
             // A query source must lie ON the mesh, or NavMesh.Raycast is meaningless.
             if (!TryGetNavMeshSource(out Vector3 source)) {
                 Decay();
-                return worldDirection;
+                return intent;
             }
 
             float bestAngle = FindClearestAngle(source, worldDirection);
@@ -98,14 +99,14 @@ namespace Majinfwork.Character {
                 gizmoOutput = steered;
             }
 
-            return steered;
+            intent.Direction = steered; // rule only edits heading, leaves Magnitude alone
+            return intent;
         }
 
         /// <summary>
-        /// Score every probe in the fan and return the heading offset (degrees)
-        /// of the best one, measured relative to <paramref name="worldDirection"/>.
-        /// Re-evaluated every frame against raw intent, so re-convergence is
-        /// emergent (no stored heading to oscillate).
+        /// Score every probe in the fan and return the heading offset (degrees) of the
+        /// best one, measured relative to <paramref name="worldDirection"/>.
+        /// Re-evaluated every frame against raw intent, so re-convergence is emergent.
         /// </summary>
         private float FindClearestAngle(Vector3 source, Vector3 worldDirection) {
             int probeCount = probesPerSide * 2 + 1;

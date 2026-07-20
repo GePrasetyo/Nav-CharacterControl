@@ -30,7 +30,6 @@ namespace Majinfwork.Character {
         private const float AscendingThreshold = 0.1f;
 
         [Header("Components")]
-        [SerializeField] private Animator animator;
         [SerializeField] private AnimatorParameterSet parameters = new();
 
         [Header("Speed Settings")]
@@ -77,6 +76,7 @@ namespace Majinfwork.Character {
         private bool isSprinting;
         private bool isCrouching;
         private Transform currentTransform;
+        private Animator animator; // injected via Initialize
 
         // Root motion cache
         private Vector3 rootMotionDelta;
@@ -96,25 +96,6 @@ namespace Majinfwork.Character {
         public void Initialize(Animator animator, Transform transform) {
             this.animator = animator;
             this.currentTransform = transform;
-        }
-
-        public override void ProcessInput(Vector3 input, Transform cameraTransform) {
-            // Convert input to world direction
-            Vector3 worldDir = Vector3.zero;
-            float magnitude = Mathf.Clamp01(new Vector3(input.x, 0f, input.z).magnitude);
-
-            if (magnitude > InputDeadzone && cameraTransform != null) {
-                Vector3 camForward = cameraTransform.forward;
-                Vector3 camRight = cameraTransform.right;
-                camForward.y = 0f;
-                camRight.y = 0f;
-                camForward.Normalize();
-                camRight.Normalize();
-
-                worldDir = (camRight * input.x + camForward * input.z).normalized;
-            }
-
-            ProcessWorldDirection(worldDir, magnitude);
         }
 
         /// <summary>
@@ -315,13 +296,6 @@ namespace Majinfwork.Character {
             if (crouching) {
                 isSprinting = false;
             }
-        }
-
-        /// <summary>
-        /// Set the transform reference for rotation calculations.
-        /// </summary>
-        public void SetTransform(Transform transform) {
-            currentTransform = transform;
         }
     }
 }

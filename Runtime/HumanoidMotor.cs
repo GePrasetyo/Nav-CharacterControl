@@ -5,7 +5,8 @@ namespace Majinfwork.Character {
     /// <summary>
     /// Motor specifically designed for humanoid characters.
     /// Supports both root motion and calculated movement modes.
-    /// Optionally uses NavMeshConstraint to keep character on walkable surfaces.
+    /// Optionally applies a NavMesh movement rule (e.g. SoftSteeringAssist) to the
+    /// intended heading right after input.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public class HumanoidMotor : MonoBehaviour {
@@ -31,9 +32,9 @@ namespace Majinfwork.Character {
         [Tooltip("Rotation speed for calculated (non-root-motion) movement")]
         [SerializeField] private float calculatedRotationSpeed = 10f;
 
-        [Header("Movement Rule")]
-        [Tooltip("Optional NavMesh movement rule applied right after input (e.g. SoftSteeringAssist). Adjusts the intended heading before the animation. Assist only — use colliders to hard-stop.")]
-        [SerializeField] private NavMeshSteering steering;
+        [Header("Movement Rules")]
+        [Tooltip("Movement rules applied in order, right after input (e.g. SoftSteeringAssist). Each transforms the intended heading/speed before the animation. Assist only — use colliders to hard-stop.")]
+        [SerializeField] private MovementRule[] rules;
 
         [Header("Debug")]
         [SerializeField] private bool showDebugLogs = false;
@@ -44,7 +45,6 @@ namespace Majinfwork.Character {
         // Runtime state
         private Vector2 inputAxis;
         private bool isGrounded;
-        private Vector3 groundNormal = Vector3.up;
         private Vector3 currentWorldDirection;
 
         public HumanoidLocomotion Locomotion => locomotion;
@@ -69,7 +69,7 @@ namespace Majinfwork.Character {
                 Debug.Log($"[HumanoidMotor] Animator: {(animator != null ? "OK" : "MISSING")}");
                 Debug.Log($"[HumanoidMotor] CharacterController: {(controller != null ? "OK" : "MISSING")}");
                 Debug.Log($"[HumanoidMotor] Camera: {(cameraTransform != null ? cameraTransform.name : "MISSING")}");
-                Debug.Log($"[HumanoidMotor] Steering: {(steering != null ? steering.GetType().Name : "NONE")}");
+                Debug.Log($"[HumanoidMotor] Movement rules: {(rules != null ? rules.Length : 0)}");
                 Debug.Log($"[HumanoidMotor] Mode: {(useRootMotion ? "Root Motion" : "Calculated")}");
                 if (animator != null) {
                     Debug.Log($"[HumanoidMotor] Animator.applyRootMotion: {animator.applyRootMotion}");
@@ -101,15 +101,22 @@ namespace Majinfwork.Character {
             float inputMagnitude = inputAxis.magnitude;
             currentWorldDirection = InputToWorldDirection(inputAxis);
 
-            // Movement rule (applied early, right after input): the steering rule
-            // adjusts the intended heading before it drives the animation.
+            // Movement rule chain (applied early, right after input): each rule
+            // transforms the intent (heading/speed) before it drives the animation.
             // Grounded + moving only.
-            if (steering != null && isGrounded && currentWorldDirection.sqrMagnitude > 0.01f) {
-                currentWorldDirection = steering.SteerDirection(currentWorldDirection, locomotion.CurrentSpeed);
+            MovementIntent intent = new MovementIntent { Direction = currentWorldDirection, Magnitude = inputMagnitude };
+            if (rules != null && isGrounded && currentWorldDirection.sqrMagnitude > 0.01f) {
+                MovementContext ctx = new MovementContext(transform, transform.position, isGrounded, locomotion.CurrentSpeed, inputAxis);
+                for (int i = 0; i < rules.Length; i++) {
+                    if (rules[i] != null && rules[i].isActiveAndEnabled) {
+                        intent = rules[i].Apply(intent, in ctx);
+                    }
+                }
             }
+            currentWorldDirection = intent.Direction;
 
             // Pass to locomotion (handles animator params, speed calculation, etc.)
-            locomotion.ProcessWorldDirection(currentWorldDirection, inputMagnitude);
+            locomotion.ProcessWorldDirection(intent.Direction, intent.Magnitude);
 
             if (!useRootMotion) {
                 ApplyCalculatedMovement();
@@ -172,13 +179,7 @@ namespace Majinfwork.Character {
             // CharacterController's isGrounded is true when the bottom of the controller touches a surface
             isGrounded = controller.isGrounded || sphereCheck;
 
-            if (isGrounded && Physics.Raycast(transform.position + Vector3.up * 0.1f, Vector3.down, out RaycastHit hit, 0.5f, groundLayers)) {
-                groundNormal = hit.normal;
-            } else {
-                groundNormal = Vector3.up;
-            }
-
-            locomotion.SetGrounded(isGrounded, groundNormal);
+            locomotion.SetGrounded(isGrounded, Vector3.up);
         }
 
         public void SetCameraTransform(Transform camera) {
