@@ -31,8 +31,8 @@ namespace Majinfwork.Character {
         [Tooltip("Rotation speed for calculated (non-root-motion) movement")]
         [SerializeField] private float calculatedRotationSpeed = 10f;
 
-        [Header("NavMesh Steering")]
-        [Tooltip("Optional NavMesh steering strategy. Attach one variant (SoftSteeringAssist, HardContainment) to the character and assign it here.")]
+        [Header("Movement Rule")]
+        [Tooltip("Optional NavMesh movement rule applied right after input (e.g. SoftSteeringAssist). Adjusts the intended heading before the animation. Assist only — use colliders to hard-stop.")]
         [SerializeField] private NavMeshSteering steering;
 
         [Header("Debug")]
@@ -101,16 +101,12 @@ namespace Majinfwork.Character {
             float inputMagnitude = inputAxis.magnitude;
             currentWorldDirection = InputToWorldDirection(inputAxis);
 
-            // Layer 1 (intent): let the steering variant bias the heading.
-            // Grounded + moving only; soft variants adjust it, others pass through.
-            float speedScale = 1f;
+            // Movement rule (applied early, right after input): the steering rule
+            // adjusts the intended heading before it drives the animation.
+            // Grounded + moving only.
             if (steering != null && isGrounded && currentWorldDirection.sqrMagnitude > 0.01f) {
                 currentWorldDirection = steering.SteerDirection(currentWorldDirection, locomotion.CurrentSpeed);
-                // Predictive throttle: hard constraints ease the run animation toward idle
-                // when travel is blocked (soft variants return 1 = no change).
-                speedScale = steering.GetSpeedScale(currentWorldDirection, locomotion.CurrentSpeed);
             }
-            locomotion.SetAnimationSpeedScale(speedScale);
 
             // Pass to locomotion (handles animator params, speed calculation, etc.)
             locomotion.ProcessWorldDirection(currentWorldDirection, inputMagnitude);
@@ -144,15 +140,6 @@ namespace Majinfwork.Character {
 
             Vector3 movement = locomotion.GetMovementDelta(Time.deltaTime);
             Quaternion rotation = locomotion.GetRotationDelta(Time.deltaTime);
-
-            // Layer 2 (result): let the steering variant constrain the horizontal
-            // delta before it is applied. Grounded only; vertical (gravity/jump)
-            // passes through untouched. Soft variants pass through, hard clamps.
-            if (steering != null && isGrounded) {
-                Vector3 horizontal = new Vector3(movement.x, 0f, movement.z);
-                horizontal = steering.ConstrainMovement(horizontal);
-                movement = new Vector3(horizontal.x, movement.y, horizontal.z);
-            }
 
             if (showDebugLogs && movement.sqrMagnitude > 0.0001f) {
                 Debug.Log($"[HumanoidMotor] RootMotion: {animator.deltaPosition}, Final: {movement}");

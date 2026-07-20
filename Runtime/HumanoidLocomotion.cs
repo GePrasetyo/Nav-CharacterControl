@@ -73,7 +73,6 @@ namespace Majinfwork.Character {
         private float rotationVelocity;
         private float verticalVelocity;
         private float currentSpeed;
-        private float animationSpeedScale = 1f;
         private bool isGrounded;
         private bool isSprinting;
         private bool isCrouching;
@@ -134,7 +133,7 @@ namespace Majinfwork.Character {
                 }
 
                 if (animator != null) {
-                    animator.SetFloat(parameters.Speed, currentSpeed * animationSpeedScale);
+                    animator.SetFloat(parameters.Speed, currentSpeed);
                     animator.SetFloat(parameters.MotionSpeed, 1f);
                 }
                 return;
@@ -164,7 +163,7 @@ namespace Majinfwork.Character {
 
             // Feed animator
             if (animator != null) {
-                animator.SetFloat(parameters.Speed, currentSpeed * animationSpeedScale);
+                animator.SetFloat(parameters.Speed, currentSpeed);
                 animator.SetFloat(parameters.MotionSpeed, 1f);
                 animator.SetBool(parameters.Crouch, isCrouching);
             }
@@ -316,15 +315,6 @@ namespace Majinfwork.Character {
             if (crouching) {
                 isSprinting = false;
             }
-        }
-
-        /// <summary>
-        /// Scales the Speed value fed to the animator (1 = unchanged). Movement
-        /// constraints (e.g. HardContainment) use this to ease the run animation to
-        /// idle when travel is blocked, so the character does not run in place.
-        /// </summary>
-        public void SetAnimationSpeedScale(float scale) {
-            animationSpeedScale = Mathf.Clamp01(scale);
         }
 
         /// <summary>
