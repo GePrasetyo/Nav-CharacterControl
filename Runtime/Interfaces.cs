@@ -19,13 +19,6 @@ namespace Majinfwork.Character {
     }
 
     /// <summary>
-    /// Locomotion can perform jump action.
-    /// </summary>
-    public interface IJumpable {
-        void Jump();
-    }
-
-    /// <summary>
     /// Locomotion has vertical velocity affected by gravity.
     /// </summary>
     public interface IGravityAffected {
@@ -40,13 +33,5 @@ namespace Majinfwork.Character {
     public interface ISprintable {
         bool IsSprinting { get; }
         void SetSprinting(bool sprinting);
-    }
-
-    /// <summary>
-    /// Locomotion supports crouch toggle.
-    /// </summary>
-    public interface ICrouchable {
-        bool IsCrouching { get; }
-        void SetCrouching(bool crouching);
     }
 }

@@ -22,14 +22,12 @@ namespace Majinfwork.Character {
         public readonly Vector3 Position;
         public readonly bool IsGrounded;
         public readonly float CurrentSpeed;
-        public readonly Vector2 RawInput;
 
-        public MovementContext(Transform transform, Vector3 position, bool isGrounded, float currentSpeed, Vector2 rawInput) {
+        public MovementContext(Transform transform, Vector3 position, bool isGrounded, float currentSpeed) {
             Transform = transform;
             Position = position;
             IsGrounded = isGrounded;
             CurrentSpeed = currentSpeed;
-            RawInput = rawInput;
         }
     }
 

@@ -21,10 +21,8 @@ namespace Majinfwork.Character {
     public class HumanoidLocomotion : CharacterLocomotion,
         IRootMotionReceiver,
         IGroundable,
-        IJumpable,
         IGravityAffected,
-        ISprintable,
-        ICrouchable {
+        ISprintable {
 
         private const float InputDeadzone = 0.01f;
         private const float AscendingThreshold = 0.1f;
@@ -39,8 +37,6 @@ namespace Majinfwork.Character {
         [SerializeField] private float runSpeed = 4f;
         [Tooltip("Max speed with sprint toggle (input 1.0)")]
         [SerializeField] private float sprintSpeed = 6f;
-        [Tooltip("Speed when crouching (input 1.0)")]
-        [SerializeField] private float crouchSpeed = 1.5f;
         [Tooltip("Input magnitude that maps to walk speed (lower = smaller walk range)")]
         [SerializeField, Range(0.1f, 0.9f)] private float walkInputThreshold = 0.5f;
 
@@ -51,9 +47,6 @@ namespace Majinfwork.Character {
 
         [Header("Rotation")]
         [SerializeField] private float rotationSmoothTime = 0.12f;
-
-        [Header("Jump")]
-        [SerializeField] private float jumpHeight = 1.2f;
 
         [Header("Airborne Physics")]
         [Tooltip("Air resistance - higher values slow down faster (0 = no drag)")]
@@ -74,20 +67,22 @@ namespace Majinfwork.Character {
         private float currentSpeed;
         private bool isGrounded;
         private bool isSprinting;
-        private bool isCrouching;
         private Transform currentTransform;
         private Animator animator; // injected via Initialize
 
         // Root motion cache
         private Vector3 rootMotionDelta;
+        private Quaternion rootMotionRotation = Quaternion.identity;
+
+        // While true, an exclusive ability owns movement: root motion (incl. Y) passes
+        // through verbatim; gravity, ground-stick and grounded side effects are gated.
+        private bool rootMotionOverride;
 
         // Airborne momentum
         private Vector3 horizontalVelocity;
-        private float gravityMagnitude;
 
         public float VerticalVelocity => verticalVelocity;
         public bool IsSprinting => isSprinting;
-        public bool IsCrouching => isCrouching;
         public float CurrentSpeed => currentSpeed;
 
         /// <summary>
@@ -146,18 +141,12 @@ namespace Majinfwork.Character {
             if (animator != null) {
                 animator.SetFloat(parameters.Speed, currentSpeed);
                 animator.SetFloat(parameters.MotionSpeed, 1f);
-                animator.SetBool(parameters.Crouch, isCrouching);
             }
         }
 
         private float CalculateTargetSpeed() {
             if (inputMagnitude < InputDeadzone) {
                 return 0f;
-            }
-
-            // Crouching: simple linear speed up to crouchSpeed
-            if (isCrouching) {
-                return inputMagnitude * crouchSpeed;
             }
 
             // Two-part mapping: 0→threshold = idle→walk, threshold→1 = walk→run/sprint
@@ -172,6 +161,13 @@ namespace Majinfwork.Character {
         }
 
         public override Vector3 GetMovementDelta(float deltaTime) {
+            // Takeover: the clip's root motion drives all three axes verbatim.
+            if (rootMotionOverride) {
+                Vector3 raw = rootMotionDelta;
+                rootMotionDelta = Vector3.zero;
+                return raw;
+            }
+
             Vector3 movement;
 
             // Check if truly airborne: either ground detection says so, OR we're ascending (just jumped)
@@ -202,6 +198,13 @@ namespace Majinfwork.Character {
         }
 
         public override Quaternion GetRotationDelta(float deltaTime) {
+            // Takeover: pass the clip's root rotation through, ignore input steering.
+            if (rootMotionOverride) {
+                Quaternion raw = rootMotionRotation;
+                rootMotionRotation = Quaternion.identity;
+                return raw;
+            }
+
             // No rotation while airborne - maintain facing direction
             if (!isGrounded || verticalVelocity > AscendingThreshold) {
                 return Quaternion.identity;
@@ -221,13 +224,21 @@ namespace Majinfwork.Character {
         // IRootMotionReceiver
         public void ApplyRootMotion(Vector3 deltaPosition, Quaternion deltaRotation) {
             rootMotionDelta = deltaPosition;
+            rootMotionRotation = deltaRotation;
         }
 
         // IGroundable
         public void SetGrounded(bool grounded, Vector3 groundNormal) {
+            // Takeover: track the flag but suppress momentum capture and animator
+            // writes so ground flicker can't fire transitions mid-clip.
+            if (rootMotionOverride) {
+                isGrounded = grounded;
+                return;
+            }
+
             // Leaving ground (falling off ledge) - capture current velocity
             if (!grounded && isGrounded) {
-                // Only capture if not already set (Jump() sets it before this is called)
+                // Only capture if not already set (a jump ability sets it before this is called)
                 if (horizontalVelocity.sqrMagnitude < 0.01f && currentTransform != null && currentSpeed > 0.1f) {
                     horizontalVelocity = currentTransform.forward * currentSpeed;
                 }
@@ -246,26 +257,9 @@ namespace Majinfwork.Character {
             }
         }
 
-        // IJumpable
-        public void Jump() {
-            if (!isGrounded) return;
-
-            // Store horizontal velocity for airborne momentum
-            if (currentTransform != null && currentSpeed > 0.1f) {
-                horizontalVelocity = currentTransform.forward * currentSpeed;
-            }
-
-            // v = sqrt(2 * g * h) using actual gravity so jumpHeight is accurate
-            verticalVelocity = Mathf.Sqrt(jumpHeight * 2f * gravityMagnitude);
-
-            if (animator != null) {
-                animator.SetTrigger(parameters.Jump);
-            }
-        }
-
         // IGravityAffected
         public void ApplyGravity(float gravity, float deltaTime) {
-            gravityMagnitude = Mathf.Abs(gravity);
+            if (rootMotionOverride) return; // ability owns vertical motion
 
             if (isGrounded && verticalVelocity < 0f) {
                 float stickForce = Mathf.Lerp(groundStickMin, groundStickMax, currentSpeed / sprintSpeed);
@@ -273,29 +267,37 @@ namespace Majinfwork.Character {
             } else {
                 verticalVelocity += gravity * deltaTime;
             }
-
-            // Update animator with vertical speed (for landing transitions)
-            if (animator != null) {
-                animator.SetFloat(parameters.VerticalSpeed, verticalVelocity);
-            }
         }
 
         public void SetVerticalVelocity(float velocity) {
             verticalVelocity = velocity;
         }
 
+        /// <summary>
+        /// Set the airborne horizontal momentum directly. Used by jump/launch abilities
+        /// to carry ground speed into the air. Core owns the field; abilities drive it.
+        /// </summary>
+        public void SetHorizontalMomentum(Vector3 momentum) {
+            horizontalVelocity = momentum;
+        }
+
+        /// <summary>
+        /// While enabled, an exclusive ability owns movement: root motion (including Y)
+        /// passes through verbatim and gravity/grounded side effects are suspended.
+        /// On release the suppressed animator params are re-synced once.
+        /// </summary>
+        public void SetRootMotionOverride(bool enabled) {
+            if (rootMotionOverride == enabled) return;
+            rootMotionOverride = enabled;
+            if (!enabled && animator != null) {
+                animator.SetBool(parameters.Grounded, isGrounded);
+                animator.SetBool(parameters.FreeFall, !isGrounded && verticalVelocity < 0f);
+            }
+        }
+
         // ISprintable
         public void SetSprinting(bool sprinting) {
             isSprinting = sprinting;
-        }
-
-        // ICrouchable
-        public void SetCrouching(bool crouching) {
-            isCrouching = crouching;
-            // Can't sprint while crouching
-            if (crouching) {
-                isSprinting = false;
-            }
         }
     }
 }

@@ -1,0 +1,25 @@
+{
+    "name": "MCharacterControl.Cinemachine",
+    "rootNamespace": "Majinfwork.Character.Cinemachine",
+    "references": [
+        "MCharacterControl",
+        "Unity.Cinemachine"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "MCC_CINEMACHINE_3"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.cinemachine",
+            "expression": "[3.0.0,4.0.0)",
+            "define": "MCC_CINEMACHINE_3"
+        }
+    ],
+    "noEngineReferences": false
+}

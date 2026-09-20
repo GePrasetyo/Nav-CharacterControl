@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace Majinfwork.Character {
@@ -6,6 +7,7 @@ namespace Majinfwork.Character {
     /// Base abstraction for character locomotion.
     /// Handles movement calculation only - follows Single Responsibility Principle.
     /// </summary>
+    [Serializable]
     public abstract class CharacterLocomotion {
 
         /// <summary>

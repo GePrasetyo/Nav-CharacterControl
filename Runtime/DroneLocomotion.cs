@@ -29,17 +29,9 @@ namespace Majinfwork.Character {
         private Vector3 targetInput;
         private float hoverTime;
 
-        public void ProcessInput(Vector3 input, Transform cameraTransform) {
-            targetInput = input;
-
-            // Make input camera-relative if camera provided
-            if (cameraTransform != null && input.sqrMagnitude > 0.01f) {
-                Vector3 camForward = cameraTransform.forward;
-                Vector3 camRight = cameraTransform.right;
-
-                // Transform horizontal input to camera space, keep vertical as world Y
-                targetInput = camRight * input.x + Vector3.up * input.y + camForward * input.z;
-            }
+        /// <summary>World-space movement intent (resolve via HeadingBasis first).</summary>
+        public void SetMoveIntent(Vector3 worldMove) {
+            targetInput = worldMove;
         }
 
         public override Vector3 GetMovementDelta(float deltaTime) {

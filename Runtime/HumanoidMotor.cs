@@ -25,7 +25,6 @@ namespace Majinfwork.Character {
 
         [Header("Components")]
         [SerializeField] private Animator animator;
-        [SerializeField] private Transform cameraTransform;
 
         [Header("Physics")]
         [SerializeField] private float gravity = -15f;
@@ -36,6 +35,10 @@ namespace Majinfwork.Character {
         [Tooltip("Movement rules applied in order, right after input (e.g. SoftSteeringAssist). Each transforms the intended heading/speed before the animation. Assist only — use colliders to hard-stop.")]
         [SerializeField] private MovementRule[] rules;
 
+        [Header("Abilities")]
+        [Tooltip("Optional locomotion abilities (jump, parkour…), ticked each frame in order. Each is a self-contained feature component; order = priority when an exclusive ability takes over.")]
+        [SerializeField] private LocomotionAbility[] abilities;
+
         [Header("Debug")]
         [SerializeField] private bool showDebugLogs = false;
 
@@ -43,15 +46,17 @@ namespace Majinfwork.Character {
         private CharacterController controller;
 
         // Runtime state
-        private Vector2 inputAxis;
+        private MovementIntent moveIntent;
         private bool isGrounded;
         private Vector3 currentWorldDirection;
+        private bool jumpRequested;
 
         public HumanoidLocomotion Locomotion => locomotion;
         public bool IsGrounded => isGrounded;
         public bool IsSprinting => locomotion.IsSprinting;
-        public bool IsCrouching => locomotion.IsCrouching;
         public float CurrentSpeed => locomotion.CurrentSpeed;
+        public Animator Animator => animator;
+        public float Gravity => gravity;
 
         private void Awake() {
             controller = GetComponent<CharacterController>();
@@ -60,15 +65,15 @@ namespace Majinfwork.Character {
         private void Start() {
             locomotion.Initialize(animator, transform);
 
-            // Auto-find camera if not set
-            if (cameraTransform == null && Camera.main != null) {
-                cameraTransform = Camera.main.transform;
+            if (abilities != null) {
+                for (int i = 0; i < abilities.Length; i++) {
+                    if (abilities[i] != null) abilities[i].Initialize(this);
+                }
             }
 
             if (showDebugLogs) {
                 Debug.Log($"[HumanoidMotor] Animator: {(animator != null ? "OK" : "MISSING")}");
                 Debug.Log($"[HumanoidMotor] CharacterController: {(controller != null ? "OK" : "MISSING")}");
-                Debug.Log($"[HumanoidMotor] Camera: {(cameraTransform != null ? cameraTransform.name : "MISSING")}");
                 Debug.Log($"[HumanoidMotor] Movement rules: {(rules != null ? rules.Length : 0)}");
                 Debug.Log($"[HumanoidMotor] Mode: {(useRootMotion ? "Root Motion" : "Calculated")}");
                 if (animator != null) {
@@ -77,36 +82,57 @@ namespace Majinfwork.Character {
             }
         }
 
-        public void SetInput(Vector2 input) {
-            inputAxis = input;
+        /// <summary>
+        /// World-space movement intent (resolve stick input via HeadingBasis first).
+        /// Latches — pass a zero direction to stop. Magnitude 0..1 drives target speed.
+        /// </summary>
+        public void SetMoveIntent(Vector3 worldDirection, float magnitude) {
+            worldDirection.y = 0f;
+            moveIntent.Direction = worldDirection.sqrMagnitude > 1e-6f ? worldDirection.normalized : Vector3.zero;
+            moveIntent.Magnitude = Mathf.Clamp01(magnitude);
         }
 
+        /// <summary>Request a jump. A JumpModule ability consumes it on the next tick.</summary>
         public void Jump() {
-            locomotion.Jump();
+            jumpRequested = true;
+        }
+
+        /// <summary>Consume a pending jump request. Returns true once per request.</summary>
+        public bool ConsumeJumpRequest() {
+            if (!jumpRequested) return false;
+            jumpRequested = false;
+            return true;
         }
 
         public void SetSprinting(bool sprinting) {
             locomotion.SetSprinting(sprinting);
         }
 
-        public void SetCrouching(bool crouching) {
-            locomotion.SetCrouching(crouching);
-        }
-
         private void Update() {
             DetectGround();
             locomotion.ApplyGravity(gravity, Time.deltaTime);
 
-            // Convert input to world direction
-            float inputMagnitude = inputAxis.magnitude;
-            currentWorldDirection = InputToWorldDirection(inputAxis);
+            // Ability layer (jump, parkour…): ticked right after the physics update.
+            // A non-exclusive ability (jump) applies an impulse and returns false so
+            // normal locomotion continues; an exclusive one (parkour) returns true to
+            // take over movement for the frame, suppressing input-driven locomotion.
+            bool abilityDriving = false;
+            if (abilities != null) {
+                LocomotionContext actx = new LocomotionContext(this, animator, transform, isGrounded, locomotion.CurrentSpeed, Time.deltaTime);
+                for (int i = 0; i < abilities.Length; i++) {
+                    if (abilities[i] != null && abilities[i].isActiveAndEnabled && abilities[i].Tick(in actx)) {
+                        abilityDriving = true;
+                    }
+                }
+            }
+            if (abilityDriving) return; // exclusive ability owns movement this frame
 
             // Movement rule chain (applied early, right after input): each rule
             // transforms the intent (heading/speed) before it drives the animation.
             // Grounded + moving only.
-            MovementIntent intent = new MovementIntent { Direction = currentWorldDirection, Magnitude = inputMagnitude };
-            if (rules != null && isGrounded && currentWorldDirection.sqrMagnitude > 0.01f) {
-                MovementContext ctx = new MovementContext(transform, transform.position, isGrounded, locomotion.CurrentSpeed, inputAxis);
+            MovementIntent intent = moveIntent;
+            if (rules != null && isGrounded && intent.Direction.sqrMagnitude > 0.01f) {
+                MovementContext ctx = new MovementContext(transform, transform.position, isGrounded, locomotion.CurrentSpeed);
                 for (int i = 0; i < rules.Length; i++) {
                     if (rules[i] != null && rules[i].isActiveAndEnabled) {
                         intent = rules[i].Apply(intent, in ctx);
@@ -121,23 +147,6 @@ namespace Majinfwork.Character {
             if (!useRootMotion) {
                 ApplyCalculatedMovement();
             }
-        }
-
-        /// <summary>
-        /// Convert input to world direction using camera.
-        /// </summary>
-        private Vector3 InputToWorldDirection(Vector2 input) {
-            if (input.sqrMagnitude < 0.01f) return Vector3.zero;
-            if (cameraTransform == null) return new Vector3(input.x, 0f, input.y).normalized;
-
-            Vector3 camForward = cameraTransform.forward;
-            Vector3 camRight = cameraTransform.right;
-            camForward.y = 0f;
-            camRight.y = 0f;
-            camForward.Normalize();
-            camRight.Normalize();
-
-            return (camRight * input.x + camForward * input.y).normalized;
         }
 
         private void OnAnimatorMove() {
@@ -180,10 +189,6 @@ namespace Majinfwork.Character {
             isGrounded = controller.isGrounded || sphereCheck;
 
             locomotion.SetGrounded(isGrounded, Vector3.up);
-        }
-
-        public void SetCameraTransform(Transform camera) {
-            cameraTransform = camera;
         }
 
         private void OnDrawGizmosSelected() {

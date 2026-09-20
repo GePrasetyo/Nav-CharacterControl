@@ -11,41 +11,31 @@ namespace Majinfwork.Character {
         [Header("Locomotion")]
         [SerializeField] private DroneLocomotion locomotion = new();
 
-        [Header("Components")]
-        [SerializeField] private Transform cameraTransform;
-
         // Runtime state
-        private Vector3 inputAxis;
+        private Vector3 worldIntent;
 
         public DroneLocomotion Locomotion => locomotion;
         public Vector3 Velocity => locomotion.GetVelocity();
         public float SpeedRatio => locomotion.GetSpeedRatio();
 
-        public void SetInput(Vector3 input) {
-            inputAxis = input;
+        /// <summary>World-space movement intent. Latches — pass zero to stop.</summary>
+        public void SetMoveIntent(Vector3 worldMove) {
+            worldIntent = worldMove;
         }
 
-        public void SetInput(Vector2 input) {
-            inputAxis.x = input.x;
-            inputAxis.z = input.y;
-        }
-
-        public void SetVerticalInput(float vertical) {
-            inputAxis.y = vertical;
+        /// <summary>Vertical (world Y) component of the intent.</summary>
+        public void SetVerticalIntent(float vertical) {
+            worldIntent.y = vertical;
         }
 
         private void Update() {
-            locomotion.ProcessInput(inputAxis, cameraTransform);
+            locomotion.SetMoveIntent(worldIntent);
 
             Vector3 movement = locomotion.GetMovementDelta(Time.deltaTime);
             Quaternion rotation = locomotion.GetRotationDelta(Time.deltaTime);
 
             transform.position += movement;
             transform.rotation *= rotation;
-        }
-
-        public void SetCameraTransform(Transform camera) {
-            cameraTransform = camera;
         }
     }
 }
