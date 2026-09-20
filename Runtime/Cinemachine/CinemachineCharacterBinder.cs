@@ -23,9 +23,12 @@ namespace Majinfwork.Character.Cinemachine {
         }
 
         private void OnEnable() {
+            if (cinemachineCamera == null) {
+                cinemachineCamera = GetComponent<CinemachineVirtualCameraBase>(); // one-time cache; covers a serialized ref lost to a missing-script reload
+            }
             // Debug.isDebugBuild covers editor + development builds; DEVELOPMENT_BUILD is deprecated in Unity 6.6.
             if (Debug.isDebugBuild && cinemachineCamera == null) {
-                Debug.LogWarning("[CinemachineCharacterBinder] No CinemachineCamera assigned — binder is inert.", this);
+                Debug.LogWarning("[CinemachineCharacterBinder] No CinemachineCamera assigned and none on this GameObject — binder is inert.", this);
             }
             CameraTargetRegistry.TargetChanged += OnTargetChanged;
             if (CameraTargetRegistry.TryGet(playerIndex, out Transform target)) {
